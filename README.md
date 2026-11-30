@@ -10,6 +10,7 @@ run_assignment.py         one step per section; run it directly to regenerate ev
 src/superhero_ml/         cleaning (data.py), models (models.py), metrics, plots, captions and answers (report.py), checks
 data/                     train.csv and test.csv (see below)
 artifacts/                generated graphs (G*.png), tables (T*.csv), report.md and validation.json
+diagrams/                 G12 architecture diagram (draw.io source); export it as G12_architectures.png here and the run uses it
 tests/                    unit tests for the cleaning rules, metrics and grids
 ```
 

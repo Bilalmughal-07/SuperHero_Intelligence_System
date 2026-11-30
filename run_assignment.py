@@ -210,7 +210,15 @@ def step_networks(state: dict) -> dict:
         raise RuntimeError("TensorFlow is required for Task 3. Install requirements.txt first.") from exc
     state["neural"] = neural
 
-    state["figures"]["G12"] = plots.architecture(out / "G12_architectures.png")
+    # G12 is meant to be drawn with a drawing tool: use the PNG exported from
+    # diagrams/G12_architectures.drawio when present, otherwise draw it with code.
+    drawn = ROOT / "diagrams" / "G12_architectures.png"
+    if drawn.exists():
+        target = out / "G12_architectures.png"
+        target.write_bytes(drawn.read_bytes())
+        state["figures"]["G12"] = str(target)
+    else:
+        state["figures"]["G12"] = plots.architecture(out / "G12_architectures.png")
     for name, key, file_name in (("Network A", "G13", "G13_network_a_loss.png"), ("Network B", "G14", "G14_network_b_loss.png")):
         record = neural["networks"][name]
         state["figures"][key] = plots.loss_curve(record["history"], f"{key} — Loss curves, {name}", record["best_epoch"], out / file_name, COLORS[name])
