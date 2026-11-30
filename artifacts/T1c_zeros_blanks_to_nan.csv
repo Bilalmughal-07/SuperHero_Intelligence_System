@@ -1,0 +1,7 @@
+﻿score column,train 0 -> NaN,train blank -> NaN,test 0 -> NaN,test blank -> NaN
+intelligence_score,85,0,20,0
+strength_score,91,0,22,0
+speed_score,86,0,20,0
+durability_score,87,0,20,0
+power_score,57,0,14,0
+combat_score,85,0,20,0

@@ -1,0 +1,6 @@
+﻿removed by,train.csv,test.csv
+Step 2: same name twice in the file,0,0
+Step 2: name also in test.csv (removed from train.csv),0,0
+Step 4: 3 or more scores missing,86,20
+Clean Set B: alignment Neutral,93,31
+Clean Set B: alignment blank,63,14

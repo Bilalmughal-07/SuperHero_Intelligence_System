@@ -1,3 +1,10 @@
+"""Superhero Intelligence System — runs every section of Assignment 03.
+
+Each ``step_*`` function does one section of the brief, saves its graphs (G*) and
+tables (T*) into the output directory and adds them to a shared ``state`` dict.
+``superhero_project.ipynb`` calls the steps one section at a time; running this file
+directly runs all of them and also writes ``report.md`` and ``validation.json``.
+"""
 from __future__ import annotations
 
 import json
@@ -6,230 +13,322 @@ from pathlib import Path
 
 import matplotlib
 
-matplotlib.use("Agg")
+if "ipykernel" not in sys.modules:
+    matplotlib.use("Agg")
 
 ROOT = Path(__file__).resolve().parent
 SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from sklearn.metrics import ConfusionMatrixDisplay
 
-from superhero_ml.config import CLASS_NAMES, FEATURES, COLORS, SEED
-from superhero_ml.data import DatasetBundle, prepare_datasets
+from superhero_ml import plots, report
+from superhero_ml.config import COLORS, FEATURES, FEATURE_SHORT, MODEL_ORDER, SEED
+from superhero_ml.data import prepare_datasets
 from superhero_ml.models import run_classification, run_clustering, run_neural_networks
-from superhero_ml.plots import (
-    architecture,
-    class_counts,
-    clustering_sweep,
-    confusion,
-    dendrogram_plot,
-    final_comparison,
-    loss_curve,
-    model_comparison,
-    pca_scatter,
-    profiles,
-)
 from superhero_ml.validation import validate_run
 
-
-def _save_table(frame: pd.DataFrame, output_dir: Path, name: str) -> str:
-    path = output_dir / f"{name}.csv"
-    frame.to_csv(path, index=False)
-    return str(path)
+DEFAULT_DATA_DIR = ROOT / "data"
+DEFAULT_OUTPUT_DIR = ROOT / "artifacts"
 
 
-def _classification_tables(bundle: DatasetBundle, result: dict, output_dir: Path) -> dict[str, pd.DataFrame]:
-    class_rows = []
-    for file_name, frame in (("train.csv", bundle.train_clean_b), ("test.csv", bundle.test_clean_b)):
-        counts = frame["alignment"].value_counts().reindex(["Good", "Bad"], fill_value=0)
-        total = counts.sum()
-        for label in ["Good", "Bad"]:
-            class_rows.append({"file": file_name, "class": label, "count": int(counts[label]), "percent": 0 if total == 0 else float(100 * counts[label] / total)})
-    t3 = pd.DataFrame(class_rows)
-
-    t4 = pd.DataFrame([
-        {"model": model, "best_settings": json.dumps(params, default=str), "best_cv_macro_f1": result["best_cv_macro_f1"][model]}
-        for model, params in result["best_params"].items()
-    ])
-    rows = []
-    for model, evaluation in result["evaluations"].items():
-        row = {"model": model, "train_macro_f1": evaluation["train"]["macro_f1"]}
-        row.update({f"test_{key}": value for key, value in evaluation["test"].items() if key != "confusion_matrix"})
-        rows.append(row)
-    t5 = pd.DataFrame(rows)
-    _save_table(t3, output_dir, "T3_class_counts")
-    _save_table(t4, output_dir, "T4_best_settings")
-    _save_table(t5, output_dir, "T5_classification_results")
-    return {"T3": t3, "T4": t4, "T5": t5}
+def _save_table(state: dict, key: str, frame: pd.DataFrame, file_name: str) -> pd.DataFrame:
+    frame.to_csv(state["output_dir"] / f"{file_name}.csv", index=False, encoding="utf-8-sig")  # -sig so Excel shows ↑ ↓ — correctly
+    state["tables"][key] = frame
+    return frame
 
 
-def _clustering_tables(bundle: DatasetBundle, result: dict, output_dir: Path) -> dict[str, pd.DataFrame]:
-    metrics = pd.DataFrame([
-        {"algorithm": "K-Means", "k": result["k"], **result["kmeans_scores"]},
-        {"algorithm": "Agglomerative", "k": result["k"], **result["agglomerative_scores"]},
-    ])
-    metric_names = [("silhouette", True), ("davies_bouldin", False), ("calinski_harabasz", True)]
-    metrics["wins_of_3"] = 0
-    for metric, higher_is_better in metric_names:
-        values = metrics[metric]
-        winner = values.idxmax() if higher_is_better else values.idxmin()
-        metrics.loc[winner, "wins_of_3"] += 1
-    metrics["ari_between_algorithms"] = result["ari"]
-
-    k_profile = result["kmeans_profiles"].assign(algorithm="K-Means")
-    a_profile = result["agglomerative_profiles"].assign(algorithm="Agglomerative")
-    profiles_table = pd.concat([k_profile, a_profile], ignore_index=True)
-
-    alignment_rows = []
-    for algorithm, labels in (("K-Means", result["kmeans_labels"]), ("Agglomerative", result["agglomerative_labels"])):
-        frame = bundle.train_clean_a[["alignment"]].copy()
-        frame["cluster"] = labels
-        frame["alignment"] = frame["alignment"].fillna("").replace("", "Blank")
-        counts = frame.groupby(["cluster", "alignment"]).size().unstack(fill_value=0)
-        for cluster, row in counts.iterrows():
-            total = row.sum()
-            alignment_rows.append({"algorithm": algorithm, "cluster": int(cluster), **{label: float(100 * row.get(label, 0) / total) for label in ["Good", "Bad", "Neutral", "Blank"]}})
-    alignment_mix = pd.DataFrame(alignment_rows)
-    _save_table(metrics, output_dir, "T6_clustering_metrics")
-    _save_table(profiles_table, output_dir, "T7_cluster_profiles")
-    _save_table(alignment_mix, output_dir, "T8_alignment_mix")
-    return {"T6": metrics, "T7": profiles_table, "T8": alignment_mix}
-
-
-def _plot_nn_confusions(neural: dict, path: Path) -> str:
-    fig, axes = plt.subplots(1, 2, figsize=(9, 4))
-    for ax, name in zip(axes, ["Network A", "Network B"]):
-        matrix = np.asarray(neural["networks"][name]["metrics"]["test"]["confusion_matrix"])
-        display = ConfusionMatrixDisplay(matrix, display_labels=CLASS_NAMES)
-        display.plot(ax=ax, cmap="Purples", values_format="d", colorbar=False)
-        ax.set_title(name)
-        ax.set_xlabel("Predicted class")
-        ax.set_ylabel("Actual class")
-    fig.suptitle("G15 — Neural-network confusion matrices")
-    fig.tight_layout()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(path, dpi=160, bbox_inches="tight")
-    plt.close(fig)
-    return str(path)
-
-
-def _network_tables(neural: dict, output_dir: Path) -> dict[str, pd.DataFrame]:
-    settings = []
-    results = []
-    for name in ["Network A", "Network B"]:
-        record = neural["networks"][name]
-        settings.append({"network": name, "parameters": record["parameters"], "hidden_layers": "8" if name == "Network A" else "16, 8", "best_epoch": record["best_epoch"], "optimizer": "Adam", "learning_rate": 0.001, "batch_size": 32, "max_epochs": 200, "patience": 15, "threshold": 0.5})
-        for split in ["train", "validation", "test"]:
-            metrics = record["metrics"][split]
-            results.append({"network": name, "split": split, "accuracy": metrics["accuracy"], "macro_f1": metrics["macro_f1"], "log_loss": metrics.get("log_loss")})
-    t9 = pd.DataFrame(settings)
-    t10 = pd.DataFrame(results)
-    final_rows = []
-    for name in ["Network A", "Network B"]:
-        metrics = neural["networks"][name]["metrics"]["test"]
-        final_rows.append({"model": name, "test_accuracy": metrics["accuracy"], "test_macro_f1": metrics["macro_f1"], "villain_recall": metrics["villain_recall"]})
-    _save_table(t9, output_dir, "T9_network_settings")
-    _save_table(t10, output_dir, "T10_network_results")
-    return {"T9": t9, "T10": t10, "network_final": pd.DataFrame(final_rows)}
-
-
-def _write_report(output_dir: Path, classification: dict, clustering: dict, neural: dict, t11: pd.DataFrame) -> None:
-    class_test = {name: values["test"] for name, values in classification["evaluations"].items()}
-    winner = t11.sort_values(["test_macro_f1", "villain_recall"], ascending=[False, False]).iloc[0]
-    dt_gap = classification["evaluations"]["Decision Tree"]["train"]["macro_f1"] - class_test["Decision Tree"]["macro_f1"]
-    knn_gap = classification["evaluations"]["KNN"]["train"]["macro_f1"] - class_test["KNN"]["macro_f1"]
-    network_gap = neural["networks"]["Network B"]["metrics"]["train"]["macro_f1"] - neural["networks"]["Network B"]["metrics"]["test"]["macro_f1"]
-    report = "# Superhero Intelligence System — Generated Report\n\n"
-    report += "This report was generated by `run_assignment.py` from the instructor-provided train/test files.\n\n"
-    report += "## Final result\n\n"
-    report += f"The current test-set winner is **{winner['model']}** with macro-F1 **{winner['test_macro_f1']:.3f}** and Villain recall **{winner['villain_recall']:.3f}**.\n\n"
-    report += "## Classification answers\n\n"
-    report += f"- **Q1:** Winner by the required rule: {winner['model']} ({winner['test_macro_f1']:.3f} test macro-F1).\n"
-    baseline_f1 = class_test["Baseline"]["macro_f1"]
-    dt_f1 = class_test["Decision Tree"]["macro_f1"]
-    knn_f1 = class_test["KNN"]["macro_f1"]
-    report += f"- **Q2:** Baseline test macro-F1={baseline_f1:.3f}; Decision Tree={dt_f1:.3f} ({dt_f1 - baseline_f1:+.3f}); KNN={knn_f1:.3f} ({knn_f1 - baseline_f1:+.3f}). Both models beat the baseline.\n"
-    report += f"- **Q3:** Villain is harder to predict: KNN Villain recall={class_test['KNN']['villain_recall']:.3f} versus Hero recall={class_test['KNN']['hero_recall']:.3f}; the same pattern appears for the Decision Tree.\n"
-    report += f"- **Q4:** Decision Tree train–test macro-F1 gap={dt_gap:.3f}; KNN gap={knn_gap:.3f}. Both exceed the assignment's >0.10 overfitting threshold.\n\n"
-    report += "## Clustering answers\n\n"
-    report += f"- **Q5:** Selected k={clustering['k']} by the highest silhouette score; G5 provides the elbow discussion.\n"
-    report += f"- **Q6:** K-Means and Agglomerative have ARI={clustering['ari']:.3f}, which is moderate agreement under the assignment bands. Their profiles are similar in broad shape but not identical.\n"
-    report += "- **Q7:** K-Means is better separated because it wins all three T6 separation metrics. It is also easier to interpret here because its two profiles form a clearer low-versus-high ability contrast.\n"
-    report += "- **Q8:** K-Means Cluster 1 is lower in strength, speed, durability, power, and combat while remaining high in intelligence; Cluster 2 is high across the ability scores. Neither cluster is mostly villains: both contain more Good than Bad characters.\n\n"
-    report += "## Neural-network answers\n\n"
-    a_f1 = neural['networks']['Network A']['metrics']['test']['macro_f1']
-    b_f1 = neural['networks']['Network B']['metrics']['test']['macro_f1']
-    report += f"- **Q9:** Network B test macro-F1={b_f1:.3f}; Network A={a_f1:.3f}; improvement={b_f1 - a_f1:.3f}.\n"
-    report += f"- **Q10:** Network A reaches its best validation loss at epoch {neural['networks']['Network A']['best_epoch']} without a strong late validation-loss reversal. Network B is best at epoch {neural['networks']['Network B']['best_epoch']} and then shows validation loss rising while training loss continues to fall, indicating overfitting.\n"
-    report += f"- **Q11:** Network A ({a_f1:.3f}) and Network B ({b_f1:.3f}) both beat the Decision Tree ({dt_f1:.3f}) on test macro-F1, but neither beats KNN ({knn_f1:.3f}).\n"
-    report += f"- **Q12:** Limitations include the six-feature restriction and the different training populations: tree/KNN use all training rows while networks use an 80/20 fit/validation split. Network B train–test gap={network_gap:.3f}.\n\n"
-    report += "## Required artifacts\n\n"
-    report += "All generated G1–G16 figures and T1–T11 tables are stored in this output directory.\n"
-    (output_dir / "report.md").write_text(report, encoding="utf-8")
-
-
-def run_assignment(data_dir: str | Path = ROOT / "data", output_dir: str | Path = ROOT / "outputs") -> dict:
-    data_dir = Path(data_dir)
+def new_state(output_dir: str | Path = DEFAULT_OUTPUT_DIR) -> dict:
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     for path in output_dir.glob("*"):
         if path.is_file():
             path.unlink()
+    return {"output_dir": output_dir, "tables": {}, "figures": {}}
 
+
+# ---------------------------------------------------------------- Section 2
+
+def step_data(state: dict, data_dir: str | Path = DEFAULT_DATA_DIR) -> dict:
+    data_dir = Path(data_dir)
     bundle = prepare_datasets(data_dir / "train.csv", data_dir / "test.csv")
-    _save_table(bundle.audit, output_dir, "T1_data_audit")
-    _save_table(bundle.row_counts, output_dir, "T2_row_counts")
+    state["bundle"] = bundle
+    _save_table(state, "T1a", bundle.audit, "T1a_file_overview")
+    _save_table(state, "T1b", bundle.audit_columns, "T1b_columns_dtypes_missing")
+    _save_table(state, "T1c", bundle.score_conversions, "T1c_zeros_blanks_to_nan")
+    _save_table(state, "T2", bundle.row_counts, "T2_row_counts")
+    _save_table(state, "T2b", bundle.removal_detail, "T2b_rows_removed_detail")
+    return state
 
-    figures = []
-    figures.append(class_counts(bundle.train_clean_b, bundle.test_clean_b, output_dir / "G1_class_counts.png"))
-    classification = run_classification(bundle)
-    class_tables = _classification_tables(bundle, classification, output_dir)
-    figures.append(confusion(classification["evaluations"]["Decision Tree"]["test"], "G2 — Decision Tree confusion matrix", output_dir / "G2_dt_confusion_matrix.png"))
-    figures.append(confusion(classification["evaluations"]["KNN"]["test"], "G3 — KNN confusion matrix", output_dir / "G3_knn_confusion_matrix.png"))
-    comparison_rows = class_tables["T5"].set_index("model")
-    figures.append(model_comparison(comparison_rows, "G4 — Classification model comparison", output_dir / "G4_classification_comparison.png", ["test_accuracy", "test_macro_precision", "test_macro_recall", "test_macro_f1"]))
 
-    clustering = run_clustering(bundle)
-    cluster_tables = _clustering_tables(bundle, clustering, output_dir)
-    figures.extend(clustering_sweep(clustering["sweep"], output_dir / "G5_elbow_curve.png", output_dir / "G6_silhouette_curve.png", clustering["k"]))
-    figures.append(dendrogram_plot(clustering["linkage_matrix"], clustering["k"], output_dir / "G7_dendrogram.png"))
-    figures.append(pca_scatter(clustering["projection"], clustering["kmeans_labels"], clustering["pca"].explained_variance_ratio_, "G8 — K-Means PCA scatter", output_dir / "G8_kmeans_pca.png"))
-    figures.append(pca_scatter(clustering["projection"], clustering["agglomerative_labels"], clustering["pca"].explained_variance_ratio_, "G9 — Agglomerative PCA scatter", output_dir / "G9_agglomerative_pca.png"))
-    figures.append(profiles(clustering["kmeans_profiles"], "G10 — K-Means cluster profiles", output_dir / "G10_kmeans_profiles.png"))
-    figures.append(profiles(clustering["agglomerative_profiles"], "G11 — Agglomerative cluster profiles", output_dir / "G11_agglomerative_profiles.png"))
+# ---------------------------------------------------------------- Section 3 · Task 1
 
+def step_classification(state: dict) -> dict:
+    bundle = state["bundle"]
+    out = state["output_dir"]
+    state["figures"]["G1"] = plots.class_counts(bundle.train_clean_b, bundle.test_clean_b, out / "G1_class_counts.png")
+
+    class_rows = []
+    for file_name, frame in (("train.csv", bundle.train_clean_b), ("test.csv", bundle.test_clean_b)):
+        total = len(frame)
+        for label, name in (("Good", "Good (Hero, 0)"), ("Bad", "Bad (Villain, 1)")):
+            count = int(frame["alignment"].eq(label).sum())
+            class_rows.append({"file": file_name, "class": name, "count": count, "percent": round(100 * count / total, 1) if total else 0.0})
+    _save_table(state, "T3", pd.DataFrame(class_rows), "T3_class_counts")
+
+    result = run_classification(bundle)
+    state["classification"] = result
+
+    t4 = pd.DataFrame([
+        {
+            "model": model,
+            "best settings": ", ".join(f"{key.replace('model__', '')}={value}" for key, value in params.items()),
+            "combinations searched": result["grid_sizes"][model],
+            "best CV macro-F1 (5-fold)": round(result["best_cv_macro_f1"][model], 4),
+        }
+        for model, params in result["best_params"].items()
+    ])
+    _save_table(state, "T4", t4, "T4_best_settings")
+
+    t5_rows = []
+    for model in ["Baseline", "Decision Tree", "KNN"]:
+        evaluation = result["evaluations"][model]
+        test = evaluation["test"]
+        t5_rows.append({
+            "Model": model,
+            "Train Macro-F1": evaluation["train"]["macro_f1"],
+            "Accuracy": test["accuracy"],
+            "Precision Hero": test["hero_precision"],
+            "Recall Hero": test["hero_recall"],
+            "F1 Hero": test["hero_f1"],
+            "Precision Villain": test["villain_precision"],
+            "Recall Villain": test["villain_recall"],
+            "F1 Villain": test["villain_f1"],
+            "Macro-F1": test["macro_f1"],
+        })
+    t5 = pd.DataFrame(t5_rows).round(4)
+    _save_table(state, "T5", t5, "T5_classification_results")
+
+    state["figures"]["G2"] = plots.confusion(result["evaluations"]["Decision Tree"]["test"], "G2 — Confusion matrix, Decision Tree (test.csv)", out / "G2_dt_confusion_matrix.png", cmap="Greens")
+    state["figures"]["G3"] = plots.confusion(result["evaluations"]["KNN"]["test"], "G3 — Confusion matrix, KNN (test.csv)", out / "G3_knn_confusion_matrix.png", cmap="YlOrBr")
+
+    comparison = pd.DataFrame({
+        model: {
+            "accuracy": result["evaluations"][model]["test"]["accuracy"],
+            "macro_precision": result["evaluations"][model]["test"]["macro_precision"],
+            "macro_recall": result["evaluations"][model]["test"]["macro_recall"],
+            "macro_f1": result["evaluations"][model]["test"]["macro_f1"],
+        }
+        for model in ["Baseline", "Decision Tree", "KNN"]
+    }).T
+    state["figures"]["G4"] = plots.model_comparison(
+        comparison, "G4 — Task 1 model comparison on test.csv", out / "G4_classification_comparison.png",
+        {"accuracy": "Accuracy", "macro_precision": "Macro-Precision", "macro_recall": "Macro-Recall", "macro_f1": "Macro-F1"},
+    )
+    return state
+
+
+# ---------------------------------------------------------------- Section 4 · Task 2
+
+def _profile_table(profile: pd.DataFrame, names: dict[int, str]) -> pd.DataFrame:
+    table = pd.DataFrame({"Cluster": profile["cluster"].astype(int), "Size": profile["size"].astype(int)})
+    for feature in FEATURES:
+        table[FEATURE_SHORT[feature]] = profile[feature].round(1)
+    table["Avg of 6"] = profile["average_score"].round(1)
+    table["Name we give"] = [names.get(int(c), f"Cluster {int(c)}") for c in profile["cluster"]]
+    return table
+
+
+def step_clustering(state: dict) -> dict:
+    bundle = state["bundle"]
+    out = state["output_dir"]
+    result = run_clustering(bundle)
+    state["clustering"] = result
+    k = result["k"]
+    names = {
+        "K-Means": report.cluster_names(result["kmeans_profiles"]),
+        "Agglomerative": report.cluster_names(result["agglomerative_profiles"]),
+    }
+    state["cluster_names"] = names
+
+    g5, g6 = plots.clustering_sweep(result["sweep"], out / "G5_elbow_curve.png", out / "G6_silhouette_curve.png", k)
+    state["figures"]["G5"], state["figures"]["G6"] = g5, g6
+    sweep = result["sweep"].copy()
+    sweep["inertia drop vs previous k (%)"] = (-sweep["inertia"].pct_change() * 100).round(1)
+    sweep = sweep.round({"inertia": 1, "silhouette": 4})
+    _save_table(state, "K_sweep", sweep, "T6a_kmeans_k_sweep")
+
+    metrics = pd.DataFrame([
+        {"Algorithm": "K-Means", "k": k, **result["kmeans_scores"]},
+        {"Algorithm": "Agglomerative", "k": k, **result["agglomerative_scores"]},
+    ])
+    wins = [0, 0]
+    for metric, higher in (("silhouette", True), ("davies_bouldin", False), ("calinski_harabasz", True)):
+        values = metrics[metric].to_numpy()
+        winner = int(np.argmax(values) if higher else np.argmin(values))
+        wins[winner] += 1
+    metrics["Wins (of 3)"] = wins
+    metrics = metrics.rename(columns={"silhouette": "Silhouette ↑", "davies_bouldin": "Davies–Bouldin ↓", "calinski_harabasz": "Calinski–Harabasz ↑"})
+    metrics = metrics.round({"Silhouette ↑": 4, "Davies–Bouldin ↓": 4, "Calinski–Harabasz ↑": 2})
+    ari_row = pd.DataFrame([{"Algorithm": "ARI between the two", "k": k, "Silhouette ↑": round(result["ari"], 4)}])
+    t6 = pd.concat([metrics, ari_row], ignore_index=True)
+    _save_table(state, "T6", t6, "T6_clustering_metrics")
+
+    state["figures"]["G7"] = plots.dendrogram_plot(result["linkage_matrix"], k, out / "G7_dendrogram.png")
+    explained = result["pca"].explained_variance_ratio_
+    state["figures"]["G8"] = plots.pca_scatter(result["projection"], result["kmeans_labels"], explained, f"G8 — PCA scatter, K-Means (k = {k})", out / "G8_kmeans_pca.png", names["K-Means"])
+    state["figures"]["G9"] = plots.pca_scatter(result["projection"], result["agglomerative_labels"], explained, f"G9 — PCA scatter, Agglomerative Ward (k = {k})", out / "G9_agglomerative_pca.png", names["Agglomerative"])
+    state["figures"]["G10"] = plots.profiles(result["kmeans_profiles"], "G10 — Cluster profiles, K-Means", out / "G10_kmeans_profiles.png", names["K-Means"])
+    state["figures"]["G11"] = plots.profiles(result["agglomerative_profiles"], "G11 — Cluster profiles, Agglomerative (Ward)", out / "G11_agglomerative_profiles.png", names["Agglomerative"])
+
+    _save_table(state, "T7_kmeans", _profile_table(result["kmeans_profiles"], names["K-Means"]), "T7a_cluster_profiles_kmeans")
+    _save_table(state, "T7_agglo", _profile_table(result["agglomerative_profiles"], names["Agglomerative"]), "T7b_cluster_profiles_agglomerative")
+
+    # T8: alignment is looked at only now, after the clusters exist.
+    alignment = bundle.train_clean_a["alignment"].where(bundle.train_clean_a["alignment"].isin(["Good", "Bad", "Neutral"]), "Blank")
+    rows = []
+    for algorithm, labels in (("K-Means", result["kmeans_labels"]), ("Agglomerative", result["agglomerative_labels"])):
+        for cluster in sorted(np.unique(labels)):
+            members = alignment[labels == cluster]
+            row = {"Algorithm": algorithm, "Cluster": int(cluster), "Name": names[algorithm].get(int(cluster), ""), "Size": int(len(members))}
+            for label in ["Good", "Bad", "Neutral", "Blank"]:
+                row[f"% {label}"] = round(100 * float(members.eq(label).mean()), 1)
+            rows.append(row)
+    _save_table(state, "T8", pd.DataFrame(rows), "T8_alignment_mix")
+    return state
+
+
+# ---------------------------------------------------------------- Section 5 · Task 3
+
+def step_networks(state: dict) -> dict:
+    out = state["output_dir"]
     try:
-        neural = run_neural_networks(bundle)
+        neural = run_neural_networks(state["bundle"])
     except ModuleNotFoundError as exc:
-        raise RuntimeError("TensorFlow is required for Task 3. Install requirements.txt before running the complete assignment.") from exc
-    network_tables = _network_tables(neural, output_dir)
-    figures.append(architecture(output_dir / "G12_architectures.png"))
-    figures.append(loss_curve(neural["networks"]["Network A"]["history"], "G13 — Network A loss curves", neural["networks"]["Network A"]["best_epoch"], output_dir / "G13_network_a_loss.png"))
-    figures.append(loss_curve(neural["networks"]["Network B"]["history"], "G14 — Network B loss curves", neural["networks"]["Network B"]["best_epoch"], output_dir / "G14_network_b_loss.png"))
-    figures.append(_plot_nn_confusions(neural, output_dir / "G15_nn_confusion_matrices.png"))
+        raise RuntimeError("TensorFlow is required for Task 3. Install requirements.txt first.") from exc
+    state["neural"] = neural
 
-    final_rows = []
-    for model, evaluation in classification["evaluations"].items():
-        final_rows.append({"model": model, "test_accuracy": evaluation["test"]["accuracy"], "test_macro_f1": evaluation["test"]["macro_f1"], "villain_recall": evaluation["test"]["villain_recall"]})
-    final_rows.extend(network_tables["network_final"].to_dict("records"))
-    final_table = pd.DataFrame(final_rows)
-    baseline_f1 = float(final_table.loc[final_table["model"] == "Baseline", "test_macro_f1"].iloc[0])
-    final_table["beats_baseline"] = np.where(final_table["test_macro_f1"] > baseline_f1, "yes", "no")
-    final_table = final_table.sort_values(["test_macro_f1", "villain_recall"], ascending=[False, False]).reset_index(drop=True)
-    final_table.insert(0, "rank", np.arange(1, len(final_table) + 1))
-    _save_table(final_table, output_dir, "T11_final_ranking")
-    figures.append(final_comparison(final_table, output_dir / "G16_final_comparison.png"))
+    state["figures"]["G12"] = plots.architecture(out / "G12_architectures.png")
+    for name, key, file_name in (("Network A", "G13", "G13_network_a_loss.png"), ("Network B", "G14", "G14_network_b_loss.png")):
+        record = neural["networks"][name]
+        state["figures"][key] = plots.loss_curve(record["history"], f"{key} — Loss curves, {name}", record["best_epoch"], out / file_name, COLORS[name])
+    state["figures"]["G15"] = plots.network_confusions(
+        {name: neural["networks"][name]["metrics"]["test"]["confusion_matrix"] for name in ["Network A", "Network B"]},
+        out / "G15_nn_confusion_matrices.png",
+    )
 
-    artifacts = [str(path) for path in output_dir.iterdir() if path.is_file()]
-    checks = validate_run(classification, clustering, neural, artifacts)
-    (output_dir / "validation.json").write_text(json.dumps(checks, indent=2), encoding="utf-8")
-    _write_report(output_dir, classification, clustering, neural, final_table)
-    return {"figures": figures, "tables": artifacts, "validation": checks, "final_ranking": final_table}
+    t9 = pd.DataFrame([
+        {
+            "Network": name,
+            "Hidden layers": "8 (ReLU)" if name == "Network A" else "16 (ReLU) → 8 (ReLU)",
+            "Output": "1 (sigmoid)",
+            "Trainable parameters": neural["networks"][name]["parameters"],
+            "Loss": "binary_crossentropy",
+            "Optimizer": "Adam (lr = 0.001)",
+            "Batch size": 32,
+            "Max epochs": 200,
+            "Early stopping": "val_loss, patience 15, restore best",
+            "Epochs run": len(neural["networks"][name]["history"]["loss"]),
+            "Best epoch": neural["networks"][name]["best_epoch"],
+        }
+        for name in ["Network A", "Network B"]
+    ])
+    _save_table(state, "T9", t9, "T9_network_settings")
+
+    split_sizes = neural["split_sizes"]
+    rows, per_class = [], []
+    for name in ["Network A", "Network B"]:
+        for split in ["train", "validation", "test"]:
+            metrics = neural["networks"][name]["metrics"][split]
+            rows.append({
+                "Network": name,
+                "Split": f"{split} (n={split_sizes['fit' if split == 'train' else split]})",
+                "Accuracy": round(metrics["accuracy"], 4),
+                "Macro-F1": round(metrics["macro_f1"], 4),
+                "Log loss": "—" if split == "train" else round(metrics["log_loss"], 4),
+            })
+        test = neural["networks"][name]["metrics"]["test"]
+        matrix = np.asarray(test["confusion_matrix"])
+        for cls, prefix, support in (("Hero (0)", "hero", matrix[0].sum()), ("Villain (1)", "villain", matrix[1].sum())):
+            per_class.append({
+                "Network": name, "Class": cls,
+                "Precision": round(test[f"{prefix}_precision"], 4),
+                "Recall": round(test[f"{prefix}_recall"], 4),
+                "F1": round(test[f"{prefix}_f1"], 4),
+                "Support": int(support),
+            })
+    _save_table(state, "T10", pd.DataFrame(rows), "T10_network_results")
+    _save_table(state, "T10b", pd.DataFrame(per_class), "T10b_network_per_class_test")
+    return state
+
+
+# ---------------------------------------------------------------- Final ranking
+
+def rank_models(rows: list[dict]) -> pd.DataFrame:
+    """Rank by test Macro-F1; when two neighbours differ by < 0.01, higher Villain recall ranks higher."""
+    ordered = sorted(rows, key=lambda r: r["Test Macro-F1"], reverse=True)
+    changed = True
+    while changed:
+        changed = False
+        for i in range(len(ordered) - 1):
+            a, b = ordered[i], ordered[i + 1]
+            if a["Test Macro-F1"] - b["Test Macro-F1"] < 0.01 and b["Villain recall"] > a["Villain recall"]:
+                ordered[i], ordered[i + 1] = b, a
+                changed = True
+    table = pd.DataFrame(ordered)
+    table.insert(0, "Rank", np.arange(1, len(table) + 1))
+    return table
+
+
+def step_final(state: dict) -> dict:
+    out = state["output_dir"]
+    rows = []
+    for model in ["Baseline", "Decision Tree", "KNN"]:
+        test = state["classification"]["evaluations"][model]["test"]
+        rows.append({"Model": model, "Test accuracy": test["accuracy"], "Test Macro-F1": test["macro_f1"], "Villain recall": test["villain_recall"]})
+    for model in ["Network A", "Network B"]:
+        test = state["neural"]["networks"][model]["metrics"]["test"]
+        rows.append({"Model": model, "Test accuracy": test["accuracy"], "Test Macro-F1": test["macro_f1"], "Villain recall": test["villain_recall"]})
+    baseline_f1 = next(r["Test Macro-F1"] for r in rows if r["Model"] == "Baseline")
+    for row in rows:
+        row["Beats baseline?"] = "—" if row["Model"] == "Baseline" else ("yes" if row["Test Macro-F1"] > baseline_f1 else "no")
+    t11 = rank_models(rows).round({"Test accuracy": 4, "Test Macro-F1": 4, "Villain recall": 4})
+    _save_table(state, "T11", t11, "T11_final_ranking")
+
+    comparison = t11.set_index("Model")[["Test accuracy", "Test Macro-F1"]]
+    comparison = comparison.loc[[m for m in MODEL_ORDER if m in comparison.index]]
+    state["figures"]["G16"] = plots.model_comparison(
+        comparison, "G16 — Final comparison of all five models on test.csv", out / "G16_final_comparison.png",
+        {"Test accuracy": "Accuracy", "Test Macro-F1": "Macro-F1"},
+    )
+    return state
+
+
+# ---------------------------------------------------------------- Whole run
+
+def finish(state: dict) -> dict:
+    out = state["output_dir"]
+    artifacts = [str(path) for path in out.iterdir() if path.is_file()]
+    checks = validate_run(state["classification"], state["clustering"], state["neural"], artifacts)
+    (out / "validation.json").write_text(json.dumps(checks, indent=2), encoding="utf-8")
+    (out / "report.md").write_text(report.full_report(state), encoding="utf-8")
+    state["validation"] = checks
+    return state
+
+
+def run_assignment(data_dir: str | Path = DEFAULT_DATA_DIR, output_dir: str | Path = DEFAULT_OUTPUT_DIR) -> dict:
+    state = new_state(output_dir)
+    step_data(state, data_dir)
+    step_classification(state)
+    step_clustering(state)
+    step_networks(state)
+    step_final(state)
+    return finish(state)
 
 
 if __name__ == "__main__":
-    run_assignment()
+    final = run_assignment()
+    print(final["tables"]["T11"].to_string(index=False))
+    print("validation:", final["validation"]["all_passed"])

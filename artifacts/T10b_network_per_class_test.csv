@@ -1,0 +1,5 @@
+﻿Network,Class,Precision,Recall,F1,Support
+Network A,Hero (0),0.6209,0.9562,0.7529,137
+Network A,Villain (1),0.5714,0.0909,0.1569,88
+Network B,Hero (0),0.6103,0.9489,0.7429,137
+Network B,Villain (1),0.4167,0.0568,0.1,88

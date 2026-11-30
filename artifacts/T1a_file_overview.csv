@@ -1,0 +1,3 @@
+﻿file,rows,columns,cells_missing,duplicate_name_rows,alignment_good,alignment_bad,alignment_neutral,alignment_blank
+train.csv,1158,83,7356,0,641,358,93,66
+test.csv,290,83,2072,0,154,91,31,14

@@ -1,0 +1,84 @@
+﻿column,dtype_train,dtype_test,missing_train,missing_test,used_in_models
+name,str,str,0,0,label only
+real_name,str,str,113,35,not used
+full_name,str,str,384,110,not used
+overall_score,str,str,0,0,not used
+history_text,str,str,72,17,not used
+powers_text,str,str,291,75,not used
+intelligence_score,int64,int64,0,0,input
+strength_score,int64,int64,0,0,input
+speed_score,int64,int64,0,0,input
+durability_score,int64,int64,0,0,input
+power_score,int64,int64,0,0,input
+combat_score,int64,int64,0,0,input
+superpowers,str,str,0,0,not used
+alter_egos,str,str,0,0,not used
+aliases,str,str,0,0,not used
+place_of_birth,str,str,529,131,not used
+first_appearance,str,str,158,43,not used
+creator,str,str,106,31,not used
+alignment,str,str,66,14,target
+occupation,str,str,351,83,not used
+base,str,str,466,112,not used
+teams,str,str,0,0,not used
+relatives,str,str,446,124,not used
+gender,str,str,111,32,not used
+type_race,str,str,322,83,not used
+height,str,str,0,0,not used
+weight,str,str,0,0,not used
+eye_color,str,str,206,56,not used
+hair_color,str,str,201,48,not used
+skin_color,str,str,1018,257,not used
+img,str,str,66,21,not used
+has_electrokinesis,float64,float64,49,16,not used
+has_energy_constructs,float64,float64,49,16,not used
+has_mind_control_resistance,float64,float64,49,16,not used
+has_matter_manipulation,float64,float64,49,16,not used
+has_telepathy_resistance,float64,float64,49,16,not used
+has_mind_control,float64,float64,49,16,not used
+has_enhanced_hearing,float64,float64,49,16,not used
+has_dimensional_travel,float64,float64,49,16,not used
+has_element_control,float64,float64,49,16,not used
+has_size_changing,float64,float64,49,16,not used
+has_fire_resistance,float64,float64,49,16,not used
+has_fire_control,float64,float64,49,16,not used
+has_dexterity,float64,float64,49,16,not used
+has_reality_warping,float64,float64,49,16,not used
+has_illusions,float64,float64,49,16,not used
+has_energy_beams,float64,float64,49,16,not used
+has_peak_human_condition,float64,float64,49,16,not used
+has_shapeshifting,float64,float64,49,16,not used
+has_heat_resistance,float64,float64,49,16,not used
+has_jump,float64,float64,49,16,not used
+has_self-sustenance,float64,float64,49,16,not used
+has_energy_absorption,float64,float64,49,16,not used
+has_cold_resistance,float64,float64,49,16,not used
+has_magic,float64,float64,49,16,not used
+has_telekinesis,float64,float64,49,16,not used
+has_toxin_and_disease_resistance,float64,float64,49,16,not used
+has_telepathy,float64,float64,49,16,not used
+has_regeneration,float64,float64,49,16,not used
+has_immortality,float64,float64,49,16,not used
+has_teleportation,float64,float64,49,16,not used
+has_force_fields,float64,float64,49,16,not used
+has_energy_manipulation,float64,float64,49,16,not used
+has_endurance,float64,float64,49,16,not used
+has_longevity,float64,float64,49,16,not used
+has_weapon-based_powers,float64,float64,49,16,not used
+has_energy_blasts,float64,float64,49,16,not used
+has_enhanced_senses,float64,float64,49,16,not used
+has_invulnerability,float64,float64,49,16,not used
+has_stealth,float64,float64,49,16,not used
+has_marksmanship,float64,float64,49,16,not used
+has_flight,float64,float64,49,16,not used
+has_accelerated_healing,float64,float64,49,16,not used
+has_weapons_master,float64,float64,49,16,not used
+has_intelligence,float64,float64,49,16,not used
+has_reflexes,float64,float64,49,16,not used
+has_super_speed,float64,float64,49,16,not used
+has_durability,float64,float64,49,16,not used
+has_stamina,float64,float64,49,16,not used
+has_agility,float64,float64,49,16,not used
+has_super_strength,float64,float64,49,16,not used
+id,int64,int64,0,0,not used
+prompt,str,str,0,0,not used

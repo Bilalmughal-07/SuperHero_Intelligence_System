@@ -11,6 +11,7 @@
   "selected_k_in_range": true,
   "network_a_parameters": true,
   "network_b_parameters": true,
+  "missing_graphs_or_tables": [],
   "all_graphs_and_tables_generated": true,
   "all_passed": true
 }

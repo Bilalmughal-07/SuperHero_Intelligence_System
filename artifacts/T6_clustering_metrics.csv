@@ -1,3 +1,4 @@
-algorithm,k,silhouette,davies_bouldin,calinski_harabasz,wins_of_3,ari_between_algorithms
-K-Means,2,0.3070398017893018,1.2740414657297285,586.7543703916505,3,0.4833871644528248
-Agglomerative,2,0.2778973499209107,1.289753308128287,460.919007417849,0,0.4833871644528248
+﻿Algorithm,k,Silhouette ↑,Davies–Bouldin ↓,Calinski–Harabasz ↑,Wins (of 3)
+K-Means,2,0.307,1.274,586.75,3.0
+Agglomerative,2,0.2779,1.2898,460.92,0.0
+ARI between the two,2,0.4834,,,

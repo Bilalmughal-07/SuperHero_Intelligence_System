@@ -1,3 +1,3 @@
-network,parameters,hidden_layers,best_epoch,optimizer,learning_rate,batch_size,max_epochs,patience,threshold
-Network A,65,8,151,Adam,0.001,32,200,15,0.5
-Network B,257,"16, 8",57,Adam,0.001,32,200,15,0.5
+﻿Network,Hidden layers,Output,Trainable parameters,Loss,Optimizer,Batch size,Max epochs,Early stopping,Epochs run,Best epoch
+Network A,8 (ReLU),1 (sigmoid),65,binary_crossentropy,Adam (lr = 0.001),32,200,"val_loss, patience 15, restore best",166,151
+Network B,16 (ReLU) → 8 (ReLU),1 (sigmoid),257,binary_crossentropy,Adam (lr = 0.001),32,200,"val_loss, patience 15, restore best",72,57

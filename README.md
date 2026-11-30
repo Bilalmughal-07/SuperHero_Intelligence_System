@@ -1,45 +1,38 @@
-# Superhero Intelligence System — AI-03
+# Superhero Intelligence System — Assignment 03
 
-This repository contains a reproducible implementation harness for Assignment 03.
+Can six ability scores tell a hero from a villain? Classification (Baseline, Decision Tree, KNN), clustering (K-Means, Agglomerative Ward) and two small neural networks on the Hugging Face Superheroes dataset.
 
-## Required data
-
-Place the instructor-provided files here:
+## Layout
 
 ```text
-data/train.csv
-data/test.csv
+superhero_project.ipynb   main submission: every graph G1–G16, table T1–T11 and answer Q1–Q12, in brief order
+run_assignment.py         one step per section; run it directly to regenerate everything
+src/superhero_ml/         cleaning (data.py), models (models.py), metrics, plots, captions and answers (report.py), checks
+data/                     train.csv and test.csv (see below)
+artifacts/                generated graphs (G*.png), tables (T*.csv), report.md and validation.json
+tests/                    unit tests for the cleaning rules, metrics and grids
 ```
 
-The runner intentionally does not create a replacement test set. The assignment requires the supplied `train.csv` and `test.csv`; results cannot be finalized without both files.
+## Data
 
-## Run the tests
+Download the two files from the dataset page and put them in `data/`, without changing them:
+
+- https://huggingface.co/datasets/jrtec/Superheroes/resolve/main/train.csv
+- https://huggingface.co/datasets/jrtec/Superheroes/resolve/main/test.csv
+
+They are read with `pd.read_csv("data/train.csv")` and `pd.read_csv("data/test.csv")`. The files are never merged and no extra train/test split is made (the networks' 80/20 validation split comes from train.csv only, as the brief requires).
+
+## Run
 
 ```powershell
-python -m pytest -q
+python -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+.venv\Scripts\python -m pytest -q
+.venv\Scripts\jupyter nbconvert --to notebook --execute --inplace superhero_project.ipynb
 ```
 
-## Run the complete assignment
+On Windows, if TensorFlow fails to install with a "Long Path" error (common inside OneDrive folders), create the virtual environment at a short path instead, e.g. `python -m venv C:\venvs\shero`, and use that `python`/`jupyter`.
 
-Install dependencies first:
+Or regenerate the outputs without the notebook: `.venv\Scripts\python run_assignment.py`. Either way, everything is written to `artifacts/`.
 
-```powershell
-python -m pip install -r requirements.txt
-```
-
-Then run:
-
-```powershell
-python run_assignment.py
-```
-
-The runner creates `outputs/` containing the required graphs, tables, a generated report, and validation results. It uses the exact six permitted score features and keeps test data out of fitting, cross-validation, and model selection.
-
-## Notebook
-
-`superhero_project.ipynb` is the submission-oriented entry point. It calls the same runner used by the command line so the notebook and scripted run cannot silently diverge.
-
-## Repository workflow
-
-Changes are developed on a feature branch, tested locally, reviewed through a pull request, and merged into `main` only after the acceptance checks pass. Dataset files are intentionally ignored by Git and must be supplied separately according to the course instructions.
-
+Every caption and answer is computed from the numbers of the current run, so the text stays consistent with the graphs and tables even if the networks' results shift slightly between runs.
